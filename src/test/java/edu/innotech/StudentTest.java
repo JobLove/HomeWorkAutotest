@@ -1,130 +1,342 @@
 package edu.innotech;
 
+import io.restassured.RestAssured;
+import io.restassured.http.ContentType;
+import io.restassured.path.json.JsonPath;
+import io.restassured.response.Response;
+import org.hamcrest.Matchers;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
-
+import static org.hamcrest.Matchers.isEmptyString;
 
 public class StudentTest {
 
+    String host = "http://localhost:8080";
+    String uriStudent = "/student";
+    String uriTopStudent = "/topStudent";
+    List<Student> preparedStudents = new ArrayList<>();
+
+
+    //1. get /student/{id} возвращает JSON студента с указанным ID и заполненным именем, если такой есть в базе, код 200.
     @Test
-    public void testGradesEncapsulation() {
-        Student student = new Student("Alice");
-        student.addGrade(4);
-        student.addGrade(5);
+    public void getStudentFoundById() {
 
-        List<Integer> grades = student.getGrades();
+        //Сначала публиуем студента
+        postPreparedStudents(new Student(0, "Max", new Integer[]{2, 3, 4}));
 
-        // Попытка изменить список должна вызвать исключение
-        assertThrows(UnsupportedOperationException.class, () -> {
-            grades.add(100);
-        });
-
-        // Проверяем, что нельзя удалить оценку через полученный список
-        assertThrows(UnsupportedOperationException.class, () -> {
-            grades.remove(0);
-        });
-
-        // Проверяем, что нельзя изменить элемент через полученный список
-        assertThrows(UnsupportedOperationException.class, () -> {
-            grades.set(1, 2);
-        });
-
-        // Убедимся, что внутреннее состояние не изменилось
-        assertEquals(2, student.getGrades().size());
-        assertTrue(student.getGrades().containsAll(List.of(4, 5)));
-    }
-    @Test
-    public void testGetName() {
-        Student student = new Student("Serg");
-        assertEquals("Serg", student.getName());
+        //Проверяем получение студента по ИД
+        RestAssured.given().
+                baseUri(host + uriStudent + "/" + preparedStudents.get(0).getId()).
+                when().
+                get().
+                then().
+                statusCode(200).
+                contentType(ContentType.JSON).
+                body("id", Matchers.equalTo(preparedStudents.get(0).getId()),
+                        "name", Matchers.equalTo(preparedStudents.get(0).getName()),
+                        "marks", Matchers.equalTo(preparedStudents.get(0).getMarks()));
     }
 
+    //2. get /student/{id} возвращает код 404, если студента с данным ID в базе нет.
     @Test
-    public void testSetName() {
-        Student student = new Student("Serg");
-        student.setName("Denis");
-        assertEquals("Denis", student.getName());
+    public void getStudentNotFoundById() {
+        RestAssured.given().
+                baseUri(host + uriStudent + "/-1").
+                when().
+                get().
+                then().
+                statusCode(404);
     }
 
-    // Тест исключения при некорректной оценке (меньше 2)
+    //3. post /student добавляет студента в базу, если студента с таким ID ранее не было, при этом имя заполнено, код 201.
     @Test
-    public void testAddInvalidGrade() {
-        Student student = new Student("Serg");
-        assertThrows(IllegalArgumentException.class, () -> {
-            student.addGrade(1);
-        });
-        assertThrows(IllegalArgumentException.class, () -> {
-            student.addGrade(6);
-        });
+    public void postStudentWithId() {
+        preparedStudents.add(new Student(0, "Max", new Integer[]{2, 3, 4}));
+
+        //Проверяем отсутсвие студента по ИД
+        RestAssured.given().
+                baseUri(host + uriStudent + "/" + preparedStudents.get(0).getId()).
+                when().
+                get().
+                then().
+                statusCode(404);
+
+        //Публикуем студента
+        RestAssured.given().
+                baseUri(host)
+                .contentType(ContentType.JSON)
+                .body(preparedStudents.get(0))
+                .when()
+                .post(uriStudent)
+                .then()
+                .statusCode(201).
+                body(isEmptyString());
+
+        //Проверяем наличие студента по ИД
+        RestAssured.given().
+                baseUri(host + uriStudent + "/" + preparedStudents.get(0).getId()).
+                when().
+                get().
+                then().
+                statusCode(200);
     }
 
+    //4. post /student обновляет студента в базе, если студент с таким ID ранее был, при этом имя заполнено, код 201.
     @Test
-    public void testEqualsObjects() {
-        Student student1 = new Student("Denis");
-        student1.addGrade(4);
-        student1.addGrade(5);
+    public void postStudentUpdateById() {
+        postPreparedStudents(new Student(0, "Max", new Integer[]{2, 3, 4}));
 
-        Student student2 = new Student("Denis");
-        student2.addGrade(4);
-        student2.addGrade(5);
+        //Проверяем наличие студента по ИД
+        RestAssured.given().
+                baseUri(host + uriStudent + "/" + preparedStudents.get(0).getId()).
+                when().
+                get().
+                then().
+                statusCode(200);
 
-        assertTrue(student1.equals(student2));
-        assertTrue(student2.equals(student1));
+        //Меняем имя
+        preparedStudents.get(0).setName("Peter");
+
+        //Публикуем обновленного студента
+        RestAssured.given().
+                baseUri(host)
+                .contentType(ContentType.JSON)
+                .body(preparedStudents.get(0))
+                .when()
+                .post(uriStudent)
+                .then()
+                .statusCode(201).
+                body(isEmptyString());
+
+        //Проверяем обновление студента по ИД
+        RestAssured.given().
+                baseUri(host + uriStudent + "/" + preparedStudents.get(0).getId()).
+                when().
+                get().
+                then().
+                statusCode(200).
+                contentType(ContentType.JSON).
+                body("id", Matchers.equalTo(preparedStudents.get(0).getId()),
+                        "name", Matchers.equalTo(preparedStudents.get(0).getName()),
+                        "marks", Matchers.equalTo(preparedStudents.get(0).getMarks()));
+
     }
 
+    //5.post /student добавляет студента в базу, если ID null, то возвращается назначенный ID, код 201.
     @Test
-    public void testObjectsNotEquals() {
-        Student student1 = new Student("Denis");
-        student1.addGrade(4);
-        student1.addGrade(5);
+    public void postStudentNoId() {
+        preparedStudents.add(new Student(null, "Fedor", new Integer[]{2, 3, 4}));
 
-        Student student2 = new Student("Petr");
-        student2.addGrade(4);
-        student2.addGrade(5);
+        //Публикуем студента
+        Response response = RestAssured.given().
+                baseUri(host)
+                .contentType(ContentType.JSON)
+                .body(preparedStudents.get(0))
+                .when()
+                .post(uriStudent)
+                .then()
+                .statusCode(201).
+                extract().response();
 
-        assertFalse(student1.equals(student2));
-        assertFalse(student2.equals(student1));
+        //Извлекаем ИД и добавляем его в студента
+        JsonPath jsonPath = response.jsonPath();
+        Integer studentId = jsonPath.getInt("$");
+        preparedStudents.get(0).setId(studentId);
+
+        //Проверяем наличие студента по ИД
+        RestAssured.given().
+                baseUri(host + uriStudent + "/" + studentId).
+                when().
+                get().
+                then().
+                statusCode(200)
+                .contentType(ContentType.JSON)
+                .body("id", Matchers.equalTo(preparedStudents.get(0).getId()),
+                        "name", Matchers.equalTo(preparedStudents.get(0).getName()),
+                        "marks", Matchers.equalTo(preparedStudents.get(0).getMarks()));
     }
 
+    //6.post /student возвращает код 400, если имя не заполнено
     @Test
-    public void testObjectNotEqualNULL() {
-        Student student1 = new Student("Denis");
-        student1.addGrade(4);
-        student1.addGrade(5);
+    public void postStudentNoName() {
+        preparedStudents.add(new Student(0, null, new Integer[]{2, 3, 4}));
 
-        assertFalse(student1.equals(null));
+        //Публикуем студента
+        RestAssured.given().
+                baseUri(host)
+                .contentType(ContentType.JSON)
+                .body(preparedStudents.get(0))
+                .when()
+                .post(uriStudent)
+                .then()
+                .statusCode(400);
     }
 
+    //7. delete /student/{id} удаляет студента с указанным ID из базы, код 200.
     @Test
-    public void testObjectSelfEqual() {
-        Student student1 = new Student("Denis");
-        student1.addGrade(4);
-        student1.addGrade(5);
+    public void deleteStudentFoundById() {
 
-        assertTrue(student1.equals(student1));
+        //Сначала публикуем студента
+        postPreparedStudents(new Student(0, "Alex", new Integer[]{2, 3, 4}));
+
+        //Потом успешно удаляем
+        RestAssured.given().
+                baseUri(host).
+                when()
+                .delete(uriStudent + "/" + preparedStudents.get(0).getId()).
+                then().
+                log().ifValidationFails().
+                statusCode(200);
     }
 
+    //8.delete /student/{id} возвращает код 404, если студента с таким ID в базе нет.
     @Test
-    public void testHashCodeEqualObjects() {
-        Student student1 = new Student("Nina");
-        student1.addGrade(5);
-        student1.addGrade(4);
-
-        Student student2 = new Student("Nina");
-        student2.addGrade(5);
-        student2.addGrade(4);
-
-        assertEquals(student1.hashCode(), student2.hashCode());
+    public void deleteStudentNotFoundById() {
+        RestAssured.given().
+                baseUri(host).
+                when()
+                .delete(uriStudent + "/-1").
+                then().
+                statusCode(404);
     }
 
+    //9. get /topStudent код 200 и пустое тело, если студентов в базе нет.
     @Test
-    public void testToString() {
-        Student student = new Student("Serg");
-        student.addGrade(5);
-        String expected = "Student{name=Serg, marks=[5]}";
-        assertEquals(expected, student.toString());
+    public void getTopStudentNoStudentsInDatabase() {
+        RestAssured.given().
+                baseUri(host + uriTopStudent).
+                when().
+                get().
+                then().
+                statusCode(200).
+                body(isEmptyString());
+    }
+
+    //10. get /topStudent код 200 и пустое тело, если ни у кого из студентов в базе нет оценок.
+    @Test
+    public void getTopStudentWithoutMarks() {
+
+        //Сначала публиуем студентов
+        postPreparedStudents(new Student(0, "Max", null),
+                new Student(1, "Denis", null));
+
+        //Проверяем метод get /topStudent. Должно вернуться 200 и пустое тело
+        RestAssured.given().
+                baseUri(host + uriTopStudent).
+                when().
+                get().
+                then().
+                statusCode(200).
+                body(isEmptyString());
+    }
+
+    //11.1. get /topStudent код 200 и один студент, если у него максимальная средняя оценка
+    @Test
+    public void getTopStudentOneStudentWithMaxAverageMark() throws Exception {
+
+        //Сначала публиуем студентов. 1 один студент с макс средней оценкой, ид=2
+        postPreparedStudents(new Student(0, "Anton", new Integer[]{3, 3, 3}),
+                new Student(1, "Alexey", new Integer[]{4, 4, 4}),
+                new Student(2, "Max", new Integer[]{5, 5, 5}));
+
+        Response response = RestAssured.given()
+                .baseUri(host + uriTopStudent)
+                .when()
+                .get()
+                .then()
+                .statusCode(200)
+                .extract().response();
+
+        JsonPath jsonPath = response.jsonPath();
+        List<Student> topStudents = jsonPath.getList("$", Student.class);
+
+        if (topStudents.size() != 1 || !topStudents.get(0).equals(preparedStudents.get(2)))
+            throw new Exception("В ответе некорректный студент, вернулся ответ:" + topStudents);
+    }
+
+    //11.2. get /topStudent код 200 и один студент, если среди всех студентов с максимальной средней у него их больше всего
+    @Test
+    public void getTopStudentOneStudentWithMaxCountMarks() throws Exception {
+
+        //Сначала публиуем студентов. 2 студента с макс средней оценкой
+        // у одного из них больше оценок ид=2
+        postPreparedStudents(new Student(0, "Anton", new Integer[]{3, 3, 3}),
+                new Student(1, "Fedor", new Integer[]{5, 5, 5}),
+                new Student(2, "Nikolay", new Integer[]{5, 5, 5, 5}));
+
+        Response response = RestAssured.given()
+                .baseUri(host + uriTopStudent)
+                .when()
+                .get()
+                .then()
+                .statusCode(200)
+                .extract().response();
+
+        JsonPath jsonPath = response.jsonPath();
+        List<Student> topStudents = jsonPath.getList("$", Student.class);
+
+        if (topStudents.size() != 1 || !topStudents.get(0).equals(preparedStudents.get(2)))
+            throw new Exception("В ответе некорректный студент, вернулся ответ:" + topStudents);
+    }
+
+    //12. get /topStudent код 200 и несколько студентов, если у них всех эта оценка максимальная и при этом они равны по количеству оценок.
+    @Test
+    public void getTopStudentFewStudentsWithMaxAverageMark() throws Exception {
+
+        //Сначала публиуем студентов. 2 студента с макс средней оценкой, ид=1,2
+        postPreparedStudents(new Student(0, "Nikita", new Integer[]{3, 3}),
+                new Student(1, "Vasiliy", new Integer[]{5, 5, 5}),
+                new Student(2, "Boris", new Integer[]{5, 5, 5}));
+
+        Response response = RestAssured.given()
+                .baseUri(host + uriTopStudent)
+                .when()
+                .get()
+                .then()
+                .statusCode(200)
+                .extract().response();
+
+        JsonPath jsonPath = response.jsonPath();
+        List<Student> topStudents = jsonPath.getList("$", Student.class);
+
+        if (topStudents.size() != 2 || (!topStudents.get(0).equals(preparedStudents.get(1)) &&
+                !topStudents.get(1).equals(preparedStudents.get(2))))
+            throw new Exception("В ответе некорректные студенты, вернулся ответ:" + topStudents);
+    }
+
+    @AfterEach
+    public void cleanupStudents() {
+
+        // Удаляем студентов после каждого теста
+        if (!preparedStudents.isEmpty()) {
+            for (Student student : preparedStudents) {
+                RestAssured.given().
+                        baseUri(host).
+                        when()
+                        .delete(uriStudent + "/" + student.getId());
+            }
+
+            preparedStudents.clear();
+        }
+    }
+
+    private void postPreparedStudents(Student... students) {
+        preparedStudents.addAll(Arrays.asList(students));
+
+        for (Student student : students) {
+            RestAssured.given().
+                    baseUri(host)
+                    .contentType(ContentType.JSON)
+                    .body(student)
+                    .when()
+                    .post(uriStudent)
+                    .then()
+                    .statusCode(201);
+        }
     }
 }
